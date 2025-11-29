@@ -1,0 +1,143 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = "file:./dev.db"
+}
+
+enum UserRole {
+  PRO
+  FOLLOWER
+  ADMIN
+}
+
+enum TradeSide {
+  BUY
+  SELL
+}
+
+enum TradeType {
+  MARKET
+  LIMIT
+}
+
+enum SignalStatus {
+  PENDING
+  FILLED
+  REJECTED
+  CANCELED
+}
+
+enum ReplicationStatus {
+  PENDING
+  FILLED
+  FAILED
+  SKIPPED
+}
+
+model User {
+  id        String   @id @default(uuid())
+  email     String   @unique
+  password  String   // Hashed
+  role      UserRole @default(FOLLOWER)
+  riskScore Int      @default(50) // 1-100
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  brokerAccounts BrokerAccount[]
+  strategies     Strategy[]      @relation("ProStrategies")
+  following      Follow[]        @relation("UserFollowing")
+  replicatedOrders ReplicatedOrder[]
+
+  @@map("users")
+}
+
+model BrokerAccount {
+  id                   String   @id @default(uuid())
+  userId               String
+  user                 User     @relation(fields: [userId], references: [id])
+  brokerName           String   // 'alpaca', 'binance', 'mock'
+  credentialsEncrypted String
+  isPaperTrading       Boolean  @default(true)
+  createdAt            DateTime @default(now())
+
+  @@map("broker_accounts")
+}
+
+model Strategy {
+  id             String   @id @default(uuid())
+  proUserId      String
+  proUser        User     @relation("ProStrategies", fields: [proUserId], references: [id])
+  name           String
+  description    String?
+  metricsJson    Json?    // { "win_rate": 0.6, "sharpe": 1.5 }
+  agentRating    Int      @default(0)
+  createdAt      DateTime @default(now())
+
+  followers      Follow[]
+  signals        Signal[]
+
+  @@map("strategies")
+}
+
+model Follow {
+  id               String   @id @default(uuid())
+  followerId       String
+  follower         User     @relation("UserFollowing", fields: [followerId], references: [id])
+  strategyId       String
+  strategy         Strategy @relation(fields: [strategyId], references: [id])
+  allocationAmount Decimal
+  status           String   @default("ACTIVE") // ACTIVE, PAUSED
+  createdAt        DateTime @default(now())
+
+  @@map("follows")
+}
+
+model Signal {
+  id         String       @id @default(uuid())
+  strategyId String
+  strategy   Strategy     @relation(fields: [strategyId], references: [id])
+  symbol     String
+  side       TradeSide
+  type       TradeType
+  quantity   Decimal
+  price      Decimal?
+  status     SignalStatus @default(PENDING)
+  createdAt  DateTime     @default(now())
+
+  replicatedOrders ReplicatedOrder[]
+
+  @@map("signals")
+}
+
+model ReplicatedOrder {
+  id            String            @id @default(uuid())
+  signalId      String
+  signal        Signal            @relation(fields: [signalId], references: [id])
+  followerId    String
+  follower      User              @relation(fields: [followerId], references: [id])
+  brokerOrderId String?
+  status        ReplicationStatus @default(PENDING)
+  agentDecision String?           // 'APPROVED', 'THROTTLED', 'BLOCKED'
+  agentReason   String?
+  createdAt     DateTime          @default(now())
+
+  @@map("replicated_orders")
+}
+
+model ComplianceLog {
+  id         String   @id @default(uuid())
+  entityType String   // 'trade', 'user'
+  entityId   String
+  checkName  String
+  result     Boolean
+  details    String?
+  createdAt  DateTime @default(now())
+
+  @@map("compliance_logs")
+}
